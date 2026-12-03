@@ -989,6 +989,34 @@ Refresh token not found for client=... (token_hash=...); it was already rotated,
 
 OAuthProxy rotates the refresh token on every refresh and rejects the old one. If the same `token_hash` shows up repeatedly for one `client`, several processes are sharing that client's stored credentials (parallel CLI sessions, a desktop app plus a terminal): one refreshed, and the others are still holding the rotated token. Set `REDMINE_MCP_ACCESS_TOKEN_EXPIRY_SECONDS` (for example `604800`) so clients rarely need to refresh; see "Client token lifetime" in `docs/oauth-setup.md`.
 
+### Symptom: a plain Redmine token gets 401 in oauth-proxy mode
+
+`oauth-proxy` mode accepts a token issued by Redmine itself (rather than by
+this server's proxy) only when `REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS` names the
+application it was issued to; see "Accepting plain Redmine tokens in
+oauth-proxy mode" in `docs/oauth-setup.md`. The server log says which check
+refused it:
+
+- **No log line about the token, and the setting is unset or empty:** the
+  feature is off. Set it to the application's UID.
+- **`Refused a direct Redmine token issued to client_id '...', which is not
+  listed`:** add that UID to the list, if the application should be allowed.
+- **`... the introspection response names no client_id`:** Doorkeeper did not
+  say which application issued the token, so it cannot be matched. Check that
+  the token is a Doorkeeper access token and not something else (an API key,
+  say).
+- **`Refused a bearer token: neither the OAuth proxy nor Redmine
+  introspection accepted it`:** Redmine did not report the token active, or
+  the introspection request failed. Set `FASTMCP_LOG_LEVEL=DEBUG` to see
+  which. If the token is valid and `/health` says introspection is `ok`, the
+  usual cause is Doorkeeper's `allow_token_introspection` block not letting the
+  introspection client inspect tokens of that application, which Doorkeeper
+  reports as `{"active": false}` rather than as an error. See the Doorkeeper
+  note in that section of `docs/oauth-setup.md`.
+
+The setting has no effect outside `oauth-proxy` mode, and the server logs a
+warning at startup if it is set there.
+
 ### Symptom: clients see 401 where they used to see 503
 
 This is by design after the FastMCP v3 auth migration. The previous middleware returned `503 upstream_unavailable` when Redmine was unreachable for token validation; FastMCP's `IntrospectionTokenVerifier` treats transport failures as auth failures and returns 401. Operators monitoring for 503 spikes should switch to:

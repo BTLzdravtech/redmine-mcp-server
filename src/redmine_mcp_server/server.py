@@ -11,8 +11,11 @@ constructed with a ``RemoteAuthProvider`` that validates Bearer tokens
 against Doorkeeper's RFC 7662 introspection endpoint. In OAuth proxy mode
 (``REDMINE_AUTH_MODE=oauth-proxy``), FastMCP's ``OAuthProxy`` handles client
 registration and the authorization code flow, then validates upstream Redmine
-tokens with the same introspection endpoint. In legacy mode the instance is
-built without ``auth=`` and behaves as before.
+tokens with the same introspection endpoint; with
+``REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS`` set it is wrapped in FastMCP's
+``MultiAuth`` so plain Redmine tokens from the listed applications are accepted
+too. In legacy mode the instance is built without ``auth=`` and behaves as
+before.
 """
 
 import logging
@@ -52,9 +55,9 @@ def _select_auth_provider(auth_mode: str):
 
         return build_remote_auth()
     if auth_mode == "oauth-proxy":
-        from ._oauth_proxy import build_oauth_proxy
+        from ._oauth_proxy import build_oauth_proxy_auth
 
-        return build_oauth_proxy()
+        return build_oauth_proxy_auth()
     if auth_mode == "api-key-login":
         from ._api_key_login import build_api_key_login
 
@@ -75,7 +78,9 @@ def refresh_advertised_scopes(auth_provider) -> None:
 
     Each mode keeps the source its own builder used:
     :func:`oauth_scopes.advertised_scopes` for the OAuth proxy (whose
-    ``valid_scopes`` is what it registers clients against) and
+    ``valid_scopes`` is what it registers clients against, and which is
+    reached through the ``MultiAuth`` wrapper when direct Redmine tokens
+    are enabled, since that wrapper serves the proxy's documents) and
     :func:`oauth_scopes.configured_advertised_scopes` for the remote
     provider and for ``api-key-login`` (so ``REDMINE_MCP_SCOPES`` still
     narrows both). ``None``, the legacy modes, has nothing to refresh.
@@ -101,7 +106,13 @@ def refresh_advertised_scopes(auth_provider) -> None:
         auth_provider.update_scopes_supported(configured_advertised_scopes())
         return
 
+    from fastmcp.server.auth import MultiAuth
     from fastmcp.server.auth.oauth_proxy import OAuthProxy
+
+    if isinstance(auth_provider, MultiAuth) and isinstance(
+        auth_provider.server, OAuthProxy
+    ):
+        auth_provider = auth_provider.server
 
     if isinstance(auth_provider, OAuthProxy):
         from .oauth_scopes import advertised_scopes

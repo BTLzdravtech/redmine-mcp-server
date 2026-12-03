@@ -43,7 +43,11 @@ from ._mount import (  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-from ._env import get_extension_modules, get_transport  # noqa: E402
+from ._env import (  # noqa: E402
+    DIRECT_TOKEN_CLIENT_IDS_VAR,
+    get_extension_modules,
+    get_transport,
+)
 from ._plugin_visibility import apply_plugin_visibility, plugin_tag  # noqa: E402
 from ._tool_allow_list import (  # noqa: E402
     _TOOL_KEY_PREFIX,
@@ -314,6 +318,31 @@ REDMINE_AUTH_MODE = os.environ.get("REDMINE_AUTH_MODE", "legacy").lower()
 AUTHENTICATED_AUTH_MODES = {"oauth", "oauth-proxy", "api-key-login"}
 
 
+def warn_if_direct_tokens_ignored(auth_mode: str) -> None:
+    """Warn when REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS is set outside oauth-proxy.
+
+    Only oauth-proxy mode reads it. Saying so beats ignoring it silently: in
+    oauth mode it would read as a restriction that does not exist, since that
+    mode accepts any active token Redmine introspection confirms.
+    """
+    if auth_mode == "oauth-proxy":
+        return
+    if not os.getenv(DIRECT_TOKEN_CLIENT_IDS_VAR, "").strip():
+        return
+    logger.warning(
+        "%s is set but has no effect in REDMINE_AUTH_MODE=%s; only "
+        "oauth-proxy mode reads it.%s",
+        DIRECT_TOKEN_CLIENT_IDS_VAR,
+        auth_mode,
+        (
+            " oauth mode does not restrict tokens by application: it accepts "
+            "any active token Redmine introspection confirms."
+            if auth_mode == "oauth"
+            else ""
+        ),
+    )
+
+
 def get_version() -> str:
     """Get package version from metadata."""
     try:
@@ -409,6 +438,8 @@ if REDMINE_AUTH_MODE == "oauth-proxy":
     from ._oauth_proxy import log_oauth_proxy_store_path
 
     log_oauth_proxy_store_path(REDMINE_AUTH_MODE)
+
+warn_if_direct_tokens_ignored(REDMINE_AUTH_MODE)
 
 if REDMINE_AUTH_MODE == "api-key-login":
     from ._api_key_login import log_api_key_login_store_path

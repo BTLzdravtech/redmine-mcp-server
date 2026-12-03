@@ -674,7 +674,7 @@ redmine-mcp-server/
 │   ├── tools/               # 19 per-resource tool modules (53 core + 16 plugin-gated + 1 admin-gated)
 │   ├── apps/                # Interactive MCP Apps: triage board + project dashboard (4 tools)
 │   ├── _auth.py             # RedmineAuthProvider (introspection + AS-metadata + revoke), oauth mode
-│   ├── _oauth_proxy.py      # OAuthProxy factory (DCR + authorize/token/revoke proxy), oauth-proxy mode
+│   ├── _oauth_proxy.py      # OAuthProxy factory (DCR + authorize/token/revoke proxy), plus optional direct Redmine tokens via MultiAuth, oauth-proxy mode
 │   ├── _api_key_login.py    # Self-issuing OAuth provider + encrypted key store, api-key-login mode
 │   ├── _api_key_login_routes.py  # /login page that collects the API key, api-key-login mode
 │   ├── _mount.py            # Public base-URL / MCP-path / mount-prefix helpers
