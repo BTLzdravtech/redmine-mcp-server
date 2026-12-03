@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS` lets `oauth-proxy` mode also accept
+  plain Redmine access tokens, for callers that log in at Redmine themselves
+  instead of through this server (a hosted agent platform, say). A token the
+  proxy did not issue is checked by Doorkeeper introspection, as in `oauth`
+  mode, and accepted only if it is active and was issued to one of the listed
+  Redmine OAuth applications. Proxy tokens are handled by the proxy first and
+  never sent to introspection, scope enforcement and caller identity apply to
+  both alike, and discovery is unchanged. Off by default; see
+  [docs/oauth-setup.md](docs/oauth-setup.md#accepting-plain-redmine-tokens-in-oauth-proxy-mode).
 
 ## [2.24.0] - 2026-11-28
 ### Added

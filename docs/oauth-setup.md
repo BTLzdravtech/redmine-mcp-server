@@ -130,6 +130,10 @@ REDMINE_MCP_JWT_SIGNING_KEY=<stable-random-secret>
 # REDMINE_OAUTH_CLIENT_ID=<UID from Redmine>
 # REDMINE_OAUTH_CLIENT_SECRET=<Secret from Redmine>
 # Or: REDMINE_OAUTH_CLIENT_SECRET_FILE=/run/secrets/redmine_oauth_client_secret
+
+# Optional: also accept plain Redmine tokens from these Redmine OAuth
+# applications (see "Accepting plain Redmine tokens in oauth-proxy mode").
+# REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS=<UID of the agent's Redmine application>
 ```
 
 Set these in `.env` (local) or `.env.docker` (Docker). Legacy credentials are not needed in OAuth mode.
@@ -358,6 +362,82 @@ authorization-server gateway.
 The `oauth-proxy` mode is a different model (this server proxies authorize and
 token and issues its own client registrations); it is the alternative when you
 want a full authorization-server gateway rather than direct-to-Redmine consent.
+
+## Accepting plain Redmine tokens in oauth-proxy mode
+
+Some callers cannot log in through this server. A hosted agent platform, for
+example, may run the user's OAuth login itself and only reach login pages on
+the internet, while this server sits on an internal network. Such a platform
+logs the user in at Redmine directly, with its own Redmine OAuth application,
+and then sends that user's Redmine access token as `Authorization: Bearer`.
+
+In `oauth-proxy` mode the server accepts only tokens its proxy issued, so
+those requests get `401`. To accept them too, name the Redmine applications
+whose tokens may be used:
+
+```bash
+REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS=<UID of the application>[,<UID>...]
+```
+
+The value is a comma- or space-separated list of application **UIDs** (the
+client ID Redmine shows under Administration → Applications). Unset or empty
+leaves the feature off, and `oauth-proxy` behaves exactly as before. There is
+no wildcard, and `*` is refused at startup: without a list, a token from any
+application the introspection client may inspect would open the server.
+
+With the list set, each bearer token is checked in this order:
+
+1. **The proxy first.** A token this server issued is handled by the proxy
+   as before, including server-side refresh. A token that carries this
+   server's issuer (`iss`) is never passed on to Redmine, even when the
+   proxy refuses it (expired, revoked, unknown).
+2. **Otherwise, Doorkeeper introspection**, as in `oauth` mode, with the
+   `REDMINE_INTROSPECT_CLIENT_*` credentials. The token is accepted only if
+   Redmine reports it active **and** its `client_id` is in the list. Anything
+   else is `401`: inactive, revoked or expired, introspection unreachable or
+   failing, no `client_id` in the response, or an application that is not
+   listed. The reason goes to the server log, never the response, and the
+   token is never logged.
+
+After that, both kinds of token are treated alike. Tool calls reach Redmine
+with the user's Redmine token, [scope enforcement](#scope-enforcement) and
+`tools/list` filtering apply to the token's scopes, and the caller is the
+same Redmine user either way (`sub` from introspection, or
+`GET /users/current.json` when the response has none; see Step 2c).
+
+Discovery does not change. The server still advertises itself as the
+authorization server and does not publish Redmine's endpoints. Callers on
+this path are configured out of band with Redmine's authorize and token URLs
+and their own application's credentials.
+
+**Doorkeeper must let the introspection client inspect these tokens.**
+Introspection runs with the `REDMINE_INTROSPECT_CLIENT_ID` application, and
+Doorkeeper answers for a token of *another* application only if
+`allow_token_introspection` permits it. The block from
+[Step 2b](#2b-enable-cross-app-token-introspection-in-doorkeeper) allows any
+confidential client to introspect any token, so it already covers the new
+application. If you narrowed that block, for example to tokens of the Step 1
+application only, add the new application's UID to it. When this is missing,
+Doorkeeper does not refuse the request. It answers `200 {"active": false}`
+for a perfectly valid token, every direct request gets `401`, and the server
+logs `Refused a bearer token: neither the OAuth proxy nor Redmine
+introspection accepted it`. Check it with the curl test from
+[Step 2d](#2d-verify), using a real token from the new application.
+
+**Limiting what such a caller can do.** `REDMINE_MCP_READ_ONLY` applies to
+the whole process. To keep one kind of caller read-only, enable only read
+permissions on its Redmine application: its tokens then carry only those
+scopes, and scope enforcement denies write tools and hides them from
+`tools/list`. Keep `REDMINE_OAUTH_SCOPE_ENFORCEMENT` on (the default) for
+this to hold.
+
+**Refresh.** The proxy refreshes the tokens it holds itself. A direct token is
+the caller's own; when it expires the caller refreshes it at Redmine and sends
+the new one. The server does nothing for this.
+
+**Revocation.** Introspection results are not cached. Each request is
+checked again, so a token revoked in Redmine stops working on its next
+request.
 
 ## Migrating from Legacy Mode
 

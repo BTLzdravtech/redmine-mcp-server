@@ -534,3 +534,31 @@ def get_allowed_client_redirect_uris() -> list[str] | None:
         return None
     patterns = [p for p in raw.replace(",", " ").split() if p]
     return patterns or loopback
+
+
+DIRECT_TOKEN_CLIENT_IDS_VAR = "REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS"
+
+
+def get_direct_token_client_ids() -> frozenset[str]:
+    """Redmine OAuth applications whose plain tokens oauth-proxy mode accepts.
+
+    ``REDMINE_MCP_DIRECT_TOKEN_CLIENT_IDS`` is a comma- or space-separated
+    list of Doorkeeper application client IDs (the ``uid`` Redmine shows
+    for an application). In ``oauth-proxy`` mode, a bearer the proxy did
+    not issue is then checked by Doorkeeper introspection and accepted
+    only if it is active and was issued to one of these applications.
+
+    Unset or blank returns an empty set, which leaves the feature off.
+    There is deliberately no wildcard: ``*`` is refused rather than read as
+    "any application", since that would open the server to a token from
+    every application the introspection client may inspect.
+    """
+    raw = os.getenv(DIRECT_TOKEN_CLIENT_IDS_VAR, "")
+    client_ids = frozenset(c for c in raw.replace(",", " ").split() if c)
+    if "*" in client_ids:
+        raise RuntimeError(
+            f"{DIRECT_TOKEN_CLIENT_IDS_VAR} does not accept '*'. Name each "
+            "Redmine OAuth application whose tokens this server should "
+            "accept by its client ID (see docs/oauth-setup.md)."
+        )
+    return client_ids
